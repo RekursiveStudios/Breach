@@ -670,6 +670,12 @@
     100% { transform: translate(0, 0); }
   }
   /* Death fade — applied to a clone overlay element */
+  /* 2.68: walls collapse */
+  .collapse-canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1050; pointer-events: none; }
+  body.walls-falling #tut-layer { visibility: hidden; }
+  body.walls-falling .board-wrap { overflow: visible; }
+  #dev-panel .bs-tune { display: block; width: 100%; margin-top: 4px; }
+  #dev-panel .bs-tune.on { background: #c89d3f; color: #1a1208; }
   /* 2.65: battle sounds in the dev panel */
   .bs-row { border-bottom: 1px solid #3a3024; padding: 5px 0; }
   .bs-top, .bs-low { display: flex; align-items: center; gap: 6px; }
@@ -2487,6 +2493,19 @@
     letter-spacing: 0.15em;
   }
   .game-over.win h2 { color: var(--gold); }
+  .game-over > button { display: block; margin: 0 auto; }
+  /* 2.69: joke plaque (DEV PANEL > WIN PLAQUE turns it off) */
+  #end-plaque { display: none; position: relative; margin: 6px auto 16px; max-width: 250px; padding: 18px 20px; text-align: center;
+    border: 7px solid #4a2c17; border-radius: 6px; outline: 1px solid #1c0f07;
+    background: linear-gradient(155deg, #f3d98c 0%, #c4953a 30%, #e9c870 52%, #a87825 78%, #d3a84c 100%);
+    box-shadow: inset 0 0 0 2px #7a5418, inset 0 2px 8px rgba(255,245,200,.6), 0 8px 18px rgba(0,0,0,.6); }
+  #end-plaque.on { display: block; animation: plaque-drop .75s .25s both; }
+  #end-plaque span { font-family: 'Cinzel', serif; font-weight: 700; font-size: 25px; line-height: 1.2; letter-spacing: .06em; color: #3a2208; text-shadow: 0 1px 0 rgba(255,240,190,.75); }
+  #end-plaque i { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff0b8, #8a601c 70%); box-shadow: 0 1px 2px rgba(0,0,0,.6); }
+  #end-plaque i:nth-child(1) { left: 6px; top: 6px; } #end-plaque i:nth-child(2) { right: 6px; top: 6px; }
+  #end-plaque i:nth-child(3) { left: 6px; bottom: 6px; } #end-plaque i:nth-child(4) { right: 6px; bottom: 6px; }
+  @keyframes plaque-drop { 0% { opacity: 0; transform: translateY(-70px) rotate(-7deg) scale(1.25); } 45% { opacity: 1; transform: none; }
+    60% { transform: translateY(-7px) rotate(2deg); } 78% { transform: rotate(-1deg); } 100% { opacity: 1; transform: none; } }
   .game-over.lose h2 { color: var(--blood); }
   .game-over p {
     text-align: center;
@@ -2611,7 +2630,7 @@
     </button>
   </div>
   <button class="menu-settings" id="menu-settings">SETTINGS</button>
-  <div class="menu-version">VERSION 2.67</div>
+  <div class="menu-version">VERSION 2.69</div>
 </div>
 
 <button class="music-btn" id="btn-music" title="Music on (tap to mute)" style="display: none;">♫</button>
@@ -2941,6 +2960,7 @@
 <div class="modal" id="end-modal">
   <div class="modal-card game-over" id="end-card">
     <h2 id="end-title">VICTORY</h2>
+    <div id="end-plaque"><i></i><i></i><i></i><i></i><span>YOU WIN,<br>FUCKER!</span></div>
     <p id="end-sub">The foe is broken.</p>
     <button class="primary" onclick="location.reload()">NEW GAME</button>
   </div>
@@ -4251,6 +4271,19 @@ const BreachSounds = (function () {
         }
         return S;
       },
+      // Groan / creak: something heavy sticking and slipping. r = slips per second.
+      G(t, d, r0, r1, F, g, slide = 1.25) {
+        const i0 = t * SR | 0, L = d * SR | 0, st = F.map(() => [0, 0]); let ph = 0, jit = 0, hitv = 0;
+        for (let i = 0; i < L && i0 + i < n; i++) {
+          const x = i / L; if (i % 300 === 0) jit = rr(-.12, .12);
+          ph += (r0 + (r1 - r0) * x) * (1 + jit) / SR; let e = 0;
+          if (ph >= 1) { ph -= 1; hitv = rr(.6, 1); e = hitv; }
+          e += (rnd() * 2 - 1) * .012; let o = 0;
+          F.forEach((fq, j) => { const f = 2 * Math.sin(Math.PI * fq * (1 + (slide - 1) * x) / SR), z = st[j], hi = e * 9 - z[0] - .05 * z[1]; z[1] += f * hi; z[0] += f * z[1]; o += z[1] / (1 + j * .5); });
+          b[i0 + i] += o * g * .5 * Math.pow(Math.sin(Math.PI * Math.pow(x, 1.5)), .7);
+        }
+        return S;
+      },
       // Short stony echo.
       room(mix = .25, size = 1) {
         const taps = [.013, .021, .034, .047, .063, .089].map(x => x * size * SR | 0), src = b.slice();
@@ -4560,6 +4593,16 @@ const SOUND_PICKS = {
     beats: [[120, 1, 1]],  old: () => oldMove(1) },
   crack:    { label: 'Unit cracks',        use: [[5, 100, 60, 0]] },
   shatter:  { label: 'Pieces fly',         use: [[9, 100, 75, 0]] },
+  // 2.68: the walls coming down. parts = [seconds, recipe]; use picks them by number.
+  fall:     { label: 'Walls collapse', use: [[0, 75, 100, 0], [1, 85, 100, 0], [2, 150, 100, 1700]], parts: [
+    [1.85, S => { // shaking, building up
+      S.W(0, 1.85, 110, 260, 200, 1, { q: .8, at: .94 });
+      [[.12, .25], [.42, .35], [.7, .45], [.93, .55], [1.12, .65], [1.28, .75], [1.42, .85], [1.54, .95], [1.65, 1]].forEach(([t, g]) => S.T(t, 105, 45, .16, g).N(t, .05, 900, 300, g * .7));
+      for (let k = 0; k < 46; k++) { const x = Math.sqrt(S.rr(0, 1)); S.N(x * 1.75, S.rr(.004, .014), S.rr(600, 2600), 500, .9 * x * S.rr(.3, 1), { p: 2 }); }
+    }],
+    [1.95, S => S.G(.02, .85, 34, 46, [150, 310, 640], .8, 1.1).G(.3, .6, 13, 26, [560, 1050, 1900], .5).G(.72, 1.2, 40, 88, [170, 360, 760, 1400], 1.3, 1.5).G(1.0, .85, 18, 60, [480, 900, 1650], .9, 1.4)],
+    [3.0, S => S.N(0, .03, 4200, 1200, 1).T(0, 95, 26, .9, 1).N(0, 1.5, 1500, 130, 1.1, { q: .7, p: 2.6 }).P(.03, 1.9, 44, 'stone', 200, 1100, .07, .55, 1.5).C(0, .7, 36, 500, 2600, .6).T(.32, 80, 34, .3, .6).T(.61, 86, 38, .24, .45).room(.4, 2)],
+  ] },
   klSk:     { label: 'Skirmisher dies',    use: [[6, 100, 75, 0]],  old: () => sfx.death() },
   klKn:     { label: 'Knight dies',        use: [[8, 100, 100, 0]], old: () => sfx.death() },
   klAr:     { label: 'Archer dies',        use: [[1, 100, 135, 0]], old: () => sfx.death() },
@@ -4570,8 +4613,9 @@ const UNIT_SOUND = { footman: 'Sk', knight: 'Kn', archer: 'Ar', berserker: 'Be' 
 
 const battleSound = (function () {
   const KEY = 'breach-battle-sounds';
-  const cfg = { master: 60, on: {} }; // on[id] = { n: new, o: old, lvl }
-  try { const c = JSON.parse(localStorage.getItem(KEY) || '{}'); if (typeof c.master === 'number') cfg.master = c.master; Object.assign(cfg.on, c.on); } catch (_) {}
+  const cfg = { master: 60, tune: 'royal', tuneLvl: 100, on: {} }; // on[id] = { n: new, o: old, lvl }
+  try { const c = JSON.parse(localStorage.getItem(KEY) || '{}'); if (typeof c.master === 'number') cfg.master = c.master; if (c.tune) cfg.tune = c.tune; cfg.royal69 = c.royal69; if (typeof c.tuneLvl === 'number') cfg.tuneLvl = c.tuneLvl; Object.assign(cfg.on, c.on); } catch (_) {}
+  if (!cfg.royal69) { cfg.tune = 'royal'; cfg.royal69 = 1; } // 2.69: Sam's pick; forget tunes tried out in 2.68
   for (const id in SOUND_PICKS) cfg.on[id] = Object.assign({ n: true, o: false, lvl: 100 }, cfg.on[id]);
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (_) {} };
 
@@ -4580,8 +4624,8 @@ const battleSound = (function () {
   function buffer(id, sample) {
     const k = id + sample;
     if (!cache[k]) {
-      const fall = SOUND_PICKS[id].fall;
-      const d = fall ? BreachSounds.custom(fall[0], sample + index[id] * 31, fall[1]) : BreachSounds.render(index[id], sample - 1);
+      const fall = SOUND_PICKS[id].fall, part = (SOUND_PICKS[id].parts || [])[sample];
+      const d = part ? BreachSounds.custom(part[0], 700 + sample, part[1]) : fall ? BreachSounds.custom(fall[0], sample + index[id] * 31, fall[1]) : BreachSounds.render(index[id], sample - 1);
       cache[k] = audioCtx.createBuffer(1, d.length, BreachSounds.SR);
       cache[k].copyToChannel(d, 0);
     }
@@ -4637,6 +4681,105 @@ const battleSound = (function () {
     play('crack'); play('shatter', { wait: 0.03 }); play('kl' + UNIT_SOUND[piece.type], { wait: 0.06 });
   }
   return { cfg, save, play, step, strike, die, warm };
+})();
+
+// ============================================================================
+// 2.68: FANFARES. Original tunes, played live by small synth instruments.
+//   chords  [beat, name, beats]      lead  [beat, note number, beats] (60 = middle C)
+//   hits    [beat, 'timp' | 'snare' | 'roll' | 'crash' | 'tamb']
+// Two harmony voices under the lead are worked out from the chord.
+// ============================================================================
+const fanfare = (function () {
+  const every = (from, to, step, what) => { const o = []; for (let b = from; b < to; b += step) o.push([b, what]); return o; };
+  const TUNES = {
+    royal: { name: 'Royal fanfare', bpm: 128, voice: 'brass',
+      chords: [[0,'Bb',4],[4,'Eb',2],[6,'F',2],[8,'Gm',2],[10,'Eb',1],[11,'F',1],[12,'Bb',4.5]],
+      lead: [[0,65,.33],[.33,65,.33],[.67,65,.33],[1,70,.75],[1.75,74,.25],[2,77,2],[4,79,.75],[4.75,77,.25],[5,75,1],[6,77,.75],[6.75,75,.25],[7,72,1],
+        [8,74,.5],[8.5,70,.5],[9,74,.5],[9.5,79,.5],[10,79,.5],[10.5,75,.5],[11,81,1],[12,82,4.5]],
+      hits: [[1,'timp'],[2,'timp'],[2,'crash'],[4,'timp'],[6,'timp'],[8,'timp'],[10,'timp'],[11,'roll'],[12,'timp'],[12,'crash'],[13,'timp'],[13.5,'timp'],[14,'timp']] },
+    march: { name: 'War march', bpm: 116, voice: 'horn',
+      chords: [[0,'Gm',4],[4,'Eb',2],[6,'F',2],[8,'Gm',2],[10,'C',1],[11,'D',1],[12,'G',4]],
+      lead: [[0,67,1.5],[1.5,70,.5],[2,74,2],[4,75,1],[5,74,.5],[5.5,72,.5],[6,72,1],[7,69,.5],[7.5,72,.5],[8,74,1.5],[9.5,70,.5],[10,72,.5],[10.5,76,.5],[11,74,.5],[11.5,78,.5],[12,79,4]],
+      hits: [...every(0, 11, 2, 'timp'), ...every(1, 11, 2, 'snare'), ...every(1.5, 11, 2, 'snare'), [11,'roll'],[12,'timp'],[12,'crash'],[12.5,'timp'],[13,'timp']] },
+    tavern: { name: 'Tavern jig', bpm: 400, voice: 'pipe',
+      chords: [[0,'D',6],[6,'G',6],[12,'D',3],[15,'A',3],[18,'D',6],[24,'D',6],[30,'G',6],[36,'A',6],[42,'D',9]],
+      lead: [74,78,81,78,74,78, 79,78,79,83,81,79, 81,78,74,76,74,73].map((m, i) => [i, m, 1]).concat([[18,74,2],[20,69,1],[21,74,3],[24,74,1],[25,78,1],[26,81,1],[27,86,2],[29,81,1]],
+        [83,81,79,78,79,76, 81,79,78,76,78,73].map((m, i) => [30 + i, m, 1]), [[42,74,2],[44,81,1],[45,86,6]]),
+      hits: [...every(0, 45, 3, 'tamb'), ...every(0, 45, 6, 'timp'), [45,'timp'],[45,'crash']] },
+    bells: { name: 'Castle bells', bpm: 96, voice: 'bell',
+      chords: [[0,'C',2],[2,'F',2],[4,'G',2],[6,'C',5]],
+      lead: [[0,84,.5],[.5,79,.5],[1,76,.5],[1.5,79,.5],[2,81,.5],[2.5,77,.5],[3,84,1],[4,83,.5],[4.5,79,.5],[5,86,1],[6,88,.5],[6.5,84,.5],[7,91,4]],
+      hits: [[0,'timp'],[2,'timp'],[4,'timp'],[5.5,'timp'],[6,'timp'],[7,'timp'],[7,'crash']] },
+    quick: { name: 'Quick triumph', bpm: 132, voice: 'brass',
+      chords: [[0,'D',1.5],[1.5,'G',.5],[2,'A',1],[3,'D',4]],
+      lead: [[0,74,.25],[.25,74,.25],[.5,74,.5],[1,78,.5],[1.5,79,.5],[2,81,.5],[2.5,85,.5],[3,86,3.5]],
+      hits: [[0,'timp'],[1,'timp'],[2,'roll'],[3,'timp'],[3,'crash'],[3.5,'timp'],[4,'timp']] },
+    fallen: { name: 'Fallen', bpm: 84, voice: 'horn', hide: true, // when YOUR walls fall
+      chords: [[0,'Dm',2],[2,'Bb',2],[4,'Gm',1],[5,'A',1],[6,'Dm',3]],
+      lead: [[0,69,1.5],[1.5,67,.5],[2,65,1.5],[3.5,62,.5],[4,67,1],[5,64,1],[6,62,3]],
+      hits: [[0,'timp'],[2,'timp'],[4,'timp'],[6,'timp']] },
+  };
+  const NAMES = { C: 0, D: 2, Eb: 3, E: 4, F: 5, G: 7, Ab: 8, A: 9, Bb: 10, B: 11 };
+  const pcs = (c) => { const minor = c.endsWith('m'), r = NAMES[minor ? c.slice(0, -1) : c]; return [r, (r + (minor ? 3 : 4)) % 12, (r + 7) % 12]; };
+  const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+  let current = null;
+
+  // ctx/dest can be swapped so a tune can be rendered offline for testing.
+  function build(name, ctx, dest, level) {
+    const T = TUNES[name], beat = 60 / T.bpm, t0 = ctx.currentTime + 0.06;
+    const out = ctx.createGain(); out.gain.value = level; out.connect(dest);
+    // A stone hall: noise that dies away over 1.8 seconds.
+    const len = ctx.sampleRate * 1.8 | 0, ir = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+    const hall = ctx.createConvolver(), wet = ctx.createGain(); hall.buffer = ir; wet.gain.value = 0.28; hall.connect(wet).connect(out);
+    const noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); { const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    const amp = (t, a, peak, hold, rel) => { const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.setValueAtTime(peak * 0.85, t + Math.max(a, hold)); g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(a, hold) + rel); g.connect(out); g.connect(hall); return g; };
+    const osc = (type, f, t, d, node, cents = 0) => { const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); o.detune.value = cents; o.connect(node); o.start(t); o.stop(t + d); return o; };
+    const noise = (t, d, type, f, q, g) => { const s = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), a = ctx.createGain(); s.buffer = noiseBuf; s.loop = true; fl.type = type; fl.frequency.value = f; fl.Q.value = q; a.gain.setValueAtTime(g, t); a.gain.exponentialRampToValueAtTime(0.0001, t + d); s.connect(fl).connect(a); a.connect(out); a.connect(hall); s.start(t, Math.random()); s.stop(t + d + 0.02); };
+    function brass(t, m, d, g, soft) {
+      const f = hz(m), a = amp(t, soft ? 0.05 : 0.025, g, d * 0.92, 0.14), lp = ctx.createBiquadFilter(), top = soft ? 3.2 : 6;
+      lp.type = 'lowpass'; lp.Q.value = 0.9; lp.frequency.setValueAtTime(f * 1.4, t); lp.frequency.linearRampToValueAtTime(Math.min(11000, f * top), t + 0.06); lp.frequency.linearRampToValueAtTime(Math.min(9000, f * top * 0.6), t + d);
+      lp.connect(a);
+      const os = [osc('sawtooth', f, t, d + 0.2, lp, -6), osc('sawtooth', f, t, d + 0.2, lp, 6)];
+      if (d > 0.7) { const v = ctx.createOscillator(), vg = ctx.createGain(); v.frequency.value = 5.2; vg.gain.setValueAtTime(0, t + 0.3); vg.gain.linearRampToValueAtTime(12, t + 0.7); v.connect(vg); os.forEach(o => vg.connect(o.detune)); v.start(t); v.stop(t + d + 0.2); }
+    }
+    function pipe(t, m, d, g) { const a = amp(t, 0.02, g, d * 0.8, 0.06); osc('triangle', hz(m), t, d + 0.1, a); osc('sine', hz(m + 12), t, d + 0.1, a); noise(t, 0.04, 'bandpass', hz(m) * 2, 3, g * 0.5); }
+    function pluck(t, m, g) { const a = amp(t, 0.004, g, 0.005, 0.4), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(hz(m) * 7, t); lp.frequency.exponentialRampToValueAtTime(hz(m) * 1.5, t + 0.25); lp.connect(a); osc('sawtooth', hz(m), t, 0.5, lp); }
+    function bell(t, m, g) { [[0.5, 0.4, 2.6], [1, 1, 2.2], [1.19, 0.4, 1.4], [1.5, 0.35, 1.2], [2, 0.5, 1], [2.74, 0.3, 0.6], [4.1, 0.15, 0.3]].forEach(([r, a, d]) => osc('sine', hz(m) * r, t, d + 0.05, amp(t, 0.003, g * a, 0.004, d))); }
+    const lineup = {
+      brass: (t, m, d) => brass(t, m, d, 0.2), horn: (t, m, d) => { brass(t, m, d, 0.2, true); brass(t, m - 12, d, 0.12, true); },
+      pipe: (t, m, d) => { pipe(t, m, d, 0.2); pluck(t, m - 12, 0.1); }, bell: (t, m) => bell(t, m, 0.16)
+    };
+    for (const [b, m, d] of T.lead) {
+      const t = t0 + b * beat, ch = T.chords.filter(c => c[0] <= b + 0.01).pop(), tones = pcs(ch[1]);
+      lineup[T.voice](t, m, d * beat);
+      if (T.voice === 'brass' || T.voice === 'horn') { let k = 0; for (let x = m - 3; k < 2 && x > m - 14; x--) if (tones.includes(x % 12)) { brass(t, x, d * beat, 0.1, T.voice === 'horn'); k++; } }
+    }
+    for (const [b, c, d] of T.chords) {
+      const t = t0 + b * beat, [root, third, fifth] = pcs(c), low = 36 + (root + 12 - 0) % 12;
+      if (T.voice === 'pipe') { for (let x = 0; x < d && b + x < 46; x += 3) { pluck(t + x * beat, low + (x % 6 ? 7 : 0) + 12, 0.16); [third, fifth].forEach(p => pluck(t + x * beat, 60 + p, 0.06)); } }
+      else { brass(t, low + 12, d * beat, 0.15, true); brass(t, low, d * beat, 0.1, true); [root, third, fifth].forEach(p => brass(t, 48 + p, d * beat, 0.045, true)); }
+    }
+    for (const [b, w] of T.hits) {
+      const t = t0 + b * beat, ch = T.chords.filter(c => c[0] <= b + 0.01).pop(), root = pcs(ch[1])[0];
+      if (w === 'timp') { const f = hz(36 + root), o = osc('sine', f, t, 0.8, amp(t, 0.004, 0.42, 0.01, 0.7)); o.frequency.setValueAtTime(f * 1.35, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.06); osc('triangle', f * 2, t, 0.35, amp(t, 0.003, 0.16, 0.005, 0.3)); noise(t, 0.05, 'lowpass', 900, 0.7, 0.3); }
+      if (w === 'snare') noise(t, 0.13, 'bandpass', 2100, 0.7, 0.32);
+      if (w === 'roll') for (let k = 0; k < 8; k++) noise(t + k * beat / 8, 0.08, 'bandpass', 2100, 0.7, 0.1 + k * 0.035);
+      if (w === 'crash') { noise(t, 1.6, 'highpass', 4800, 0.5, 0.2); noise(t, 0.5, 'bandpass', 3000, 0.6, 0.12); }
+      if (w === 'tamb') noise(t, 0.07, 'highpass', 6500, 0.7, 0.14);
+    }
+    return { out, seconds: Math.max(...T.lead.map(([b, , d]) => b + d)) * beat };
+  }
+  function stop() { if (current) { const c = current; current = null; c.gain.setTargetAtTime(0, audioCtx.currentTime, 0.04); setTimeout(() => c.disconnect(), 400); } }
+  function play(name) {
+    stop();
+    if (!audioReady || !audioCtx) return;
+    if (name === 'original') { sfx.victory(); return; }
+    const lim = audioCtx.createDynamicsCompressor(); lim.threshold.value = -8; lim.ratio.value = 12; lim.connect(audioCtx.destination);
+    current = build(name, audioCtx, lim, 0.55 * battleSound.cfg.tuneLvl / 100).out;
+  }
+  const modern = () => gameMode === 'experimental'; // Legacy Breach keeps its own
+  return { TUNES, build, play, stop, win: () => modern() ? play(battleSound.cfg.tune) : sfx.victory(), lose: () => modern() ? play('fallen') : sfx.defeat() };
 })();
 
 // Piece "weight" for sound — heavier pieces get lower-pitched whooshes and impacts
@@ -4868,6 +5011,100 @@ function animateBoardShake(big = false) {
   void wrap.offsetWidth;
   wrap.classList.add(big ? 'shake-big' : 'shake-small');
   setTimeout(() => wrap.classList.remove('shake-small', 'shake-big'), big ? 500 : 360);
+}
+
+// ============================================================================
+// 2.68: castle walls collapse. They shake harder and harder while cracks spread
+// and chips fall, then burst. Drawn on one canvas above the board.
+// SHAKE matches the 1700ms delay on the burst in SOUND_PICKS.fall.
+// ============================================================================
+function collapseWalls(which, done) {
+  const strip = document.getElementById(which === 'player' ? 'castle-player' : 'castle-enemy');
+  const wrap = document.querySelector('.board-wrap');
+  if (!strip || !wrap) { done(); return; }
+  const SHAKE = 1700, DONE = SHAKE + 1250, END = SHAKE + 2500;
+  const game = state; // if a new game starts, give up quietly
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const rand = (a, b) => a + Math.random() * (b - a);
+  document.body.classList.add('walls-falling');
+  if (window._boardZoom) window._boardZoom.reset();
+
+  setTimeout(() => { // let the last hit land and any zoom settle
+    if (state !== game) { document.body.classList.remove('walls-falling'); return; }
+    battleSound.play('fall');
+    const box = strip.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cv = document.createElement('canvas'); cv.className = 'collapse-canvas'; cv.width = W * dpr; cv.height = H * dpr;
+    document.body.appendChild(cv);
+    const c = cv.getContext('2d'); c.scale(dpr, dpr);
+    const team = which === 'player' ? ['#6b8caf', '#4a6a8c'] : ['#b8362f', '#8a241e'];
+    const stone = ['#7a6c54', '#6a5d48', '#5a4e3b', '#4a4030', '#85775e'];
+    const into = which === 'player' ? -1 : 1; // which way the board is
+    const cracks = Array.from({ length: 18 }, (_, i) => {
+      const x = (i + rand(0.15, 0.85)) / 18 * box.width, pts = [[x, 0]];
+      while (pts[pts.length - 1][1] < box.height) { const p = pts[pts.length - 1]; pts.push([p[0] + rand(-7, 7), p[1] + rand(3, 6)]); }
+      return { pts, at: Math.sqrt(rand(0, 1)) * SHAKE * 0.95 };
+    });
+    const bits = [];
+    const bit = (x, y, size, vx, vy, life, color) => {
+      const n = 5 + Math.floor(Math.random() * 3), a0 = rand(0, 6);
+      bits.push({ x, y, vx, vy, r: rand(0, 6), vr: rand(-9, 9), life, t: 0, color,
+        shape: Array.from({ length: n }, (_, k) => { const a = a0 + k / n * 6.283, d = size * rand(0.6, 1); return [Math.cos(a) * d, Math.sin(a) * d * 0.8]; }) });
+    };
+    const dust = (x, y, s, vx, vy, life) => bits.push({ dust: true, x, y, vx, vy, size: s, life, t: 0 });
+    let t0 = null, prev = 0, burst = false, told = false;
+    const finish = () => { cv.remove(); wrap.style.transform = ''; strip.style.transform = ''; };
+    const tell = () => { if (told) return; told = true; document.body.classList.remove('walls-falling'); if (state === game) done(); };
+    const frame = (now) => {
+      if (t0 === null) { t0 = now; prev = now; }
+      const t = now - t0, dt = Math.min(0.05, (now - prev) / 1000); prev = now;
+      if (state !== game) { finish(); document.body.classList.remove('walls-falling'); return; }
+      c.clearRect(0, 0, W, H);
+      if (!burst) {
+        const k = Math.min(1, t / SHAKE), amp = calm ? 0 : 0.6 + 8 * k * k;
+        const sx = rand(-amp, amp), sy = rand(-amp, amp) * 0.6, wx = sx * 0.4, wy = sy * 0.4;
+        strip.style.transform = `translate(${sx}px,${sy}px) rotate(${rand(-0.4, 0.4) * k * (calm ? 0 : 1)}deg)`;
+        wrap.style.transform = `translate(${wx}px,${wy}px)`;
+        c.save(); c.translate(box.left + sx + wx, box.top + sy + wy); c.lineJoin = 'round';
+        for (const cr of cracks) {
+          const g = Math.min(1, (t - cr.at) / 160); if (g <= 0) continue;
+          const upto = Math.max(2, Math.ceil(cr.pts.length * g));
+          for (const [col, w, o] of [['rgba(255,235,200,0.35)', 1, 1], ['#0c0805', 1.2 + 1.8 * k, 0]]) {
+            c.strokeStyle = col; c.lineWidth = w; c.beginPath(); cr.pts.slice(0, upto).forEach((p, i) => i ? c.lineTo(p[0] + o, p[1]) : c.moveTo(p[0] + o, p[1])); c.stroke();
+          }
+        }
+        c.restore();
+        if (Math.random() < 0.08 + 0.7 * k * k) bit(box.left + rand(0, box.width), box.top + box.height / 2, rand(2, 3 + 4 * k), rand(-50, 50), rand(-40, 60), rand(0.6, 1), stone[Math.floor(rand(0, 5))]);
+        if (Math.random() < 0.3 * k) dust(box.left + rand(0, box.width), box.top + box.height / 2, rand(4, 9), rand(-15, 15), rand(-10, 25), rand(0.5, 0.9));
+        if (t >= SHAKE) {
+          burst = true; strip.style.visibility = 'hidden'; strip.style.transform = '';
+          for (let i = 0; i < 95; i++) {
+            const x = box.left + (i + Math.random()) / 95 * box.width, big = Math.random() < 0.28;
+            bit(x, box.top + rand(0, box.height), big ? rand(12, 21) : rand(4, 11), (x - W / 2) * rand(0.2, 1.3) + rand(-120, 120), into * rand(-60, 520) - rand(0, 160), rand(1.3, 2.3),
+              Math.random() < 0.16 ? team[Math.floor(rand(0, 2))] : stone[Math.floor(rand(0, 5))]);
+          }
+          for (let i = 0; i < 46; i++) dust(box.left + rand(0, box.width), box.top + box.height / 2, rand(14, 34), rand(-70, 70), into * rand(-20, 130), rand(0.9, 1.9));
+        }
+      } else {
+        const b = t - SHAKE, amp = calm ? 0 : 13 * Math.pow(Math.max(0, 1 - b / 700), 2);
+        wrap.style.transform = amp > 0.2 ? `translate(${rand(-amp, amp)}px,${rand(-amp, amp)}px)` : '';
+        if (b < 380) { const f = 1 - b / 380, y = box.top + box.height / 2, g = c.createLinearGradient(0, y - 170, 0, y + 170); g.addColorStop(0, 'rgba(255,220,150,0)'); g.addColorStop(0.5, `rgba(255,244,215,${0.95 * f * f})`); g.addColorStop(1, 'rgba(255,220,150,0)'); c.fillStyle = g; c.fillRect(0, y - 170, W, 340); }
+      }
+      for (let i = bits.length - 1; i >= 0; i--) {
+        const p = bits[i]; p.t += dt; if (p.t >= p.life) { bits.splice(i, 1); continue; }
+        const u = p.t / p.life; p.x += p.vx * dt; p.y += p.vy * dt;
+        if (p.dust) { p.vx *= 0.97; p.vy *= 0.97; c.fillStyle = `rgba(170,152,122,${0.3 * (1 - u)})`; c.beginPath(); c.arc(p.x, p.y, p.size * (1 + 1.6 * u), 0, 6.283); c.fill(); continue; }
+        p.vy += 620 * dt; p.r += p.vr * dt;
+        c.save(); c.globalAlpha = u < 0.55 ? 1 : 1 - (u - 0.55) / 0.45; c.translate(p.x, p.y); c.rotate(p.r);
+        c.beginPath(); p.shape.forEach((q, k) => k ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.closePath();
+        c.fillStyle = p.color; c.fill(); c.lineWidth = 1.4; c.strokeStyle = '#14100b'; c.stroke();
+        c.beginPath(); c.moveTo(p.shape[0][0] * 0.75, p.shape[0][1] * 0.75); c.lineTo(p.shape[1][0] * 0.75, p.shape[1][1] * 0.75); c.strokeStyle = 'rgba(255,240,210,0.3)'; c.stroke();
+        c.restore();
+      }
+      if (t >= DONE) tell();
+      if (t < END) requestAnimationFrame(frame); else finish();
+    };
+    requestAnimationFrame(frame);
+  }, 420);
 }
 
 // Death animation: clone the piece DOM where it died and animate fade/scale
@@ -6513,8 +6750,10 @@ function hasAnyAvailableAction() {
 
 function checkWin() {
   if (state.playerCastle <= 0 || state.enemyCastle <= 0) {
+    if (state.over) return;
     state.over = true;
-    setTimeout(showEnd, 400);
+    if (gameMode === 'experimental') collapseWalls(state.enemyCastle <= 0 ? 'enemy' : 'player', showEnd); // 2.68
+    else setTimeout(showEnd, 400);
     return;
   }
   // Elimination: a side with no pieces AND not enough gold for the cheapest recruit loses.
@@ -9668,14 +9907,16 @@ function showEnd() {
     title.textContent = 'DEFEAT';
     const playerPieces = state.pieces.filter(p => p.owner === PLAYER).length;
     sub.textContent = playerPieces === 0 ? 'Your forces are gone. The realm has fallen.' : 'Your castle has fallen.';
-    sfx.defeat();
+    fanfare.lose();
   } else {
     card.classList.add('win'); card.classList.remove('lose');
     title.textContent = 'VICTORY';
     const enemyPieces = state.pieces.filter(p => p.owner === ENEMY).length;
     sub.textContent = enemyPieces === 0 ? 'The foe is utterly destroyed.' : 'The foe castle lies in ruins.';
-    sfx.victory();
+    fanfare.win();
   }
+  let joke = true; try { joke = localStorage.getItem('breach-plaque') !== 'off'; } catch (_) {}
+  document.getElementById('end-plaque').classList.toggle('on', joke && state.playerCastle > 0 && gameMode === 'experimental');
   document.getElementById('end-modal').classList.add('show');
 }
 
@@ -9843,6 +10084,8 @@ function startGame(mode) {
   ensureAudio();
   initState();
   render();
+  for (const id of ['castle-enemy', 'castle-player']) document.getElementById(id).style.visibility = ''; // 2.68: rebuilt
+  fanfare.stop();
   battleSound.warm(); // 2.65
   if (window._hints) window._hints.gameStarted(); // 2.49
 }
@@ -14348,22 +14591,14 @@ function builderRefreshUndoButtons() {
   // ----- Sound Mixer (added 1.63) ---------------------------------------
   // One slider per sound effect (0-2, default 1.0). Adjusts the playback
   // volume of that sound. Includes a "play" button to audition.
-  const mixSec = makeSection('Sound Mixer', false);
+  const mixSec = makeSection('OTHER SOUNDS', false);
   const SOUND_LIST = [
-    { key: 'move',       label: 'Move whoosh',  play: () => sfx.move(0.5) },
-    { key: 'moveThunk',  label: 'Move thunk',   play: () => sfx.moveThunk(0.5) },
-    { key: 'meleeHeavy', label: 'Melee impact', play: () => sfx.meleeHeavy() },
-    { key: 'rotate',     label: 'Rotate',       play: () => sfx.rotate(0.4) },
-    { key: 'bowShot',    label: 'Bow shot',     play: () => sfx.bowShot() },
-    { key: 'arrowHit',   label: 'Arrow impact', play: () => sfx.arrowHit() },
-    { key: 'death',      label: 'Death',        play: () => sfx.death() },
-    { key: 'castleHit',  label: 'Castle hit',   play: () => sfx.castleHit(false) },
-    { key: 'gold',       label: 'Gold gained',  play: () => sfx.gold() },
-    { key: 'coinChink',  label: 'Coin chink',   play: () => sfx.coinChink() },
-    { key: 'buy',        label: 'Buy / deploy', play: () => sfx.buy() },
-    { key: 'victory',    label: 'Victory',      play: () => sfx.victory() },
-    { key: 'defeat',     label: 'Defeat',       play: () => sfx.defeat() },
+    // 2.69: the rest were replaced by BATTLE SOUNDS. Their saved levels still
+    // apply in Legacy Breach and to the OLD switches.
     { key: 'turn',       label: 'Turn change',  play: () => sfx.turn() },
+    { key: 'rotate',     label: 'Unit turns',   play: () => sfx.rotate(0.4) },
+    { key: 'buy',        label: 'Buy / deploy', play: () => sfx.buy() },
+    { key: 'coinChink',  label: 'Coins',        play: () => sfx.coinChink() },
   ];
   for (const s of SOUND_LIST) {
     const row = document.createElement('div');
@@ -14460,7 +14695,7 @@ function builderRefreshUndoButtons() {
   resetBtn.textContent = 'RESET ALL TO 1.0';
   resetBtn.style.cssText = 'width:100%; font-size:9px; padding:5px; background:#3a2418; color:#f4ecd8; border:1px solid #5a3024; border-radius:3px; cursor:pointer; letter-spacing:0.1em;';
   resetBtn.addEventListener('click', () => {
-    for (const name of SOUND_NAMES) window._soundVolumes[name] = 1.0;
+    for (const q of SOUND_LIST) window._soundVolumes[q.key] = 1.0;
     saveSoundVolumes();
     // Refresh all sliders in this section. The compact canvas sliders
     // listen on 'input', so dispatching that event makes them redraw
@@ -14477,6 +14712,13 @@ function builderRefreshUndoButtons() {
   // ----- Battle sounds (2.65) -------------------------------------------
   // Per sound: play, level, and NEW / OLD switches. Both on = layered.
   const bsnd = makeSection('BATTLE SOUNDS', false);
+  bsnd.parentNode.parentNode.insertBefore(bsnd.parentNode, mixSec.parentNode);
+  const plq = makeSection('WIN PLAQUE', false), plqBtn = document.createElement('button');
+  plqBtn.className = 'bs-play'; plqBtn.id = 'plaque-toggle'; plqBtn.style.cssText = 'width:100%; text-align:center;';
+  const plqOn = () => { try { return localStorage.getItem('breach-plaque') !== 'off'; } catch (_) { return true; } };
+  const plqPaint = () => { plqBtn.textContent = 'JOKE PLAQUE: ' + (plqOn() ? 'ON' : 'OFF'); };
+  plqBtn.addEventListener('click', () => { try { localStorage.setItem('breach-plaque', plqOn() ? 'off' : 'on'); } catch (_) {} plqPaint(); });
+  plqPaint(); plq.appendChild(plqBtn);
   const bRow = (label, value, max, onLevel, onPlay, toggles) => {
     const row = document.createElement('div');
     row.className = 'bs-row';
@@ -14507,10 +14749,29 @@ function builderRefreshUndoButtons() {
     if (p.old) tog.push(['OLD', () => c.o, v => { c.o = v; }]);
     resets.push([id, bRow(p.label, c.lvl, 200, v => { c.lvl = v; }, () => { if (gameMode === 'experimental') battleSound.play(id); }, tog)]);
   }
+  // Victory tune + a preview of the walls coming down.
+  const tuneBox = document.createElement('div'); tuneBox.className = 'bs-row';
+  const tuneBtns = [];
+  const paintTunes = () => tuneBtns.forEach(([k, b]) => { b.classList.toggle('on', battleSound.cfg.tune === k); b.setAttribute('aria-pressed', String(battleSound.cfg.tune === k)); });
+  for (const [k, name] of [...Object.entries(fanfare.TUNES).filter(([, t]) => !t.hide).map(([k, t]) => [k, t.name]), ['original', 'Original jingle']]) {
+    const b = document.createElement('button'); b.className = 'bs-play bs-tune'; b.textContent = '\u25b6 ' + name;
+    b.addEventListener('click', () => { ensureAudio(); battleSound.cfg.tune = k; battleSound.save(); paintTunes(); fanfare.play(k); });
+    tuneBtns.push([k, b]); tuneBox.appendChild(b);
+  }
+  paintTunes();
+  const watch = document.createElement('button'); watch.className = 'bs-play bs-tune'; watch.textContent = 'WATCH THE WALLS FALL';
+  watch.addEventListener('click', () => {
+    if (!state || state.over || gameMode !== 'experimental' || document.body.classList.contains('walls-falling')) return;
+    ensureAudio(); fanfare.stop();
+    const panel = document.getElementById('dev-panel'); panel.style.opacity = '0.08';
+    collapseWalls('enemy', () => { fanfare.win(); setTimeout(() => { panel.style.opacity = ''; document.getElementById('castle-enemy').style.visibility = ''; }, 1400); });
+  });
+  resets.push(['tune', bRow('VICTORY FANFARE', battleSound.cfg.tuneLvl, 200, v => { battleSound.cfg.tuneLvl = v; }, () => fanfare.play(battleSound.cfg.tune), [])]);
+  bsnd.append(tuneBox); tuneBox.appendChild(watch);
   const bsReset = document.createElement('button');
   bsReset.className = 'bs-play'; bsReset.style.cssText = 'width:100%; text-align:center; margin-top:6px;'; bsReset.textContent = 'RESET BATTLE SOUNDS';
   bsReset.addEventListener('click', () => {
-    battleSound.cfg.master = 60;
+    battleSound.cfg.master = 60; battleSound.cfg.tune = 'royal'; battleSound.cfg.tuneLvl = 100; paintTunes();
     for (const id in SOUND_PICKS) Object.assign(battleSound.cfg.on[id], { n: true, o: false, lvl: 100 });
     resets.forEach(([id, f]) => f(id ? 100 : 60));
     battleSound.save();
@@ -15881,7 +16142,7 @@ function attachEquipHandlersToPiece(pe, piece) { /* no-op; replaced by square ha
   function finish() {
     clearInterval(timer);
     idx = steps.length; enteredAt = Date.now();
-    sfx.victory();
+    fanfare.win();
     svg.innerHTML = '<rect width="100%" height="100%" fill="rgba(0,0,0,0.7)"/>';
     titleEl.textContent = 'WALLS BREACHED';
     textEl.innerHTML = 'That\u2019s the core of it: move, strike, spend your gold, reach the wall. ' +
@@ -15944,6 +16205,7 @@ function attachEquipHandlersToPiece(pe, piece) { /* no-op; replaced by square ha
     clearInterval(timer);
     closeEquipPopover();
     _deployActive = false; hiringType = null;
+    fanfare.stop();
     state.over = true; state.turn = PLAYER; // neutralises any timers still in flight
     swap(saved.stats);
     window._playerActionsPerTurn = saved.pAP; window._enemyActionsPerTurn = saved.eAP;
