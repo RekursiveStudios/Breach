@@ -15,14 +15,14 @@
 <meta name="twitter:title" content="Breach" />
 <meta name="twitter:description" content="Turn-based castle siege tactics. Storm the walls, break the gate, take the keep." />
 <meta name="twitter:image" content="https://breach-game.pages.dev/preview.jpg" />
-<!-- breach-build:c896d0e2f54d -->
+<!-- breach-build:19cfc1c5d805 -->
 <style>html,body{margin:0;height:100%;background:#0c0a08;color:#d4a544}body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font:700 15px serif;letter-spacing:.2em;text-align:center}#bar{width:min(240px,70vw);height:6px;background:#2a2118;border-radius:3px;overflow:hidden}#fill{height:100%;width:0;background:#d4a544}button{display:none;padding:12px 22px;font:inherit;color:#1a1208;background:#d4a544;border:0;border-radius:4px}</style>
 </head>
 <body>
 <div id="say">LOADING BREACH</div><div id="bar"><div id="fill"></div></div><button id="again" onclick="location.reload()">TRY AGAIN</button>
 <script>
 (async function () {
-  var files = ["game/c896d0e2f54d-0.bin","game/c896d0e2f54d-1.bin","game/c896d0e2f54d-2.bin","game/c896d0e2f54d-3.bin","game/c896d0e2f54d-4.bin"], total = 19028980, got = 0;
+  var files = ["game/19cfc1c5d805-0.bin","game/19cfc1c5d805-1.bin","game/19cfc1c5d805-2.bin","game/19cfc1c5d805-3.bin","game/19cfc1c5d805-4.bin"], total = 19029213, got = 0;
   try {
     var parts = await Promise.all(files.map(async function (f) {
       var r = await fetch(f); if (!r.ok) throw new Error(r.status);
