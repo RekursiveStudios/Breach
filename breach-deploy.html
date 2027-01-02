@@ -544,48 +544,60 @@ function setProgress(pct) {
   document.getElementById('progressFill').style.width = pct + '%';
 }
 
-async function getFileSHA(token, repo, branch, path) {
-  var r = await fetch('https://api.github.com/repos/' + repo + '/contents/' + path + '?ref=' + branch, {
-    headers: { 'Authorization': 'token ' + token, 'Accept': 'application/vnd.github.v3+json' }
+// The game is too big for GitHub to take in one request (that stopped working
+// somewhere past 21 MB). So it is squeezed, cut into pieces, and sent piece by
+// piece. Breach.html becomes a tiny loader that puts the pieces back together,
+// so the address people play at stays the same. Everything lands in ONE commit:
+// if anything fails on the way, the live game is untouched.
+var PIECE = 4 * 1024 * 1024, FOLDER = 'game';
+
+async function api(token, repo, path, method, body) {
+  for (var attempt = 1; ; attempt++) {
+    var r = null, why = '';
+    try {
+      r = await fetch('https://api.github.com/repos/' + repo + '/' + path, {
+        method: method || 'GET', cache: 'no-store',
+        headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined
+      });
+    } catch (e) { why = 'no answer from GitHub (connection dropped?)'; }
+    if (r && r.ok) return r.json();
+    if (r) { var j = await r.json().catch(function() { return {}; }); why = r.status + ': ' + (j.message || r.statusText); }
+    if ((!r || r.status >= 500) && attempt < 4) { log('  \u21bb Trying again: ' + why, 'dim'); await new Promise(function(ok) { setTimeout(ok, 1500 * attempt); }); continue; }
+    var err = new Error(why); err.status = r ? r.status : 0; throw err;
+  }
+}
+
+function toBase64(blob) {
+  return new Promise(function(ok, no) {
+    var f = new FileReader();
+    f.onload = function() { ok(f.result.slice(f.result.indexOf(',') + 1)); };
+    f.onerror = function() { no(new Error('Could not read the file')); };
+    f.readAsDataURL(blob);
   });
-  if (r.status === 404) return null;
-  if (!r.ok) return undefined;
-  var j = await r.json();
-  return j.sha || null;
 }
 
-async function computeGitBlobSHA(arrayBuffer) {
-  var bytes = new Uint8Array(arrayBuffer);
-  var header = 'blob ' + bytes.length + '\0';
-  var headerBytes = new TextEncoder().encode(header);
-  var combined = new Uint8Array(headerBytes.length + bytes.length);
-  combined.set(headerBytes, 0);
-  combined.set(bytes, headerBytes.length);
-  var hashBuffer = await crypto.subtle.digest('SHA-1', combined);
-  var hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map(function(b) { return b.toString(16).padStart(2,'0'); }).join('');
+async function fingerprint(buffer) {
+  var h = new Uint8Array(await crypto.subtle.digest('SHA-256', buffer));
+  return Array.from(h.slice(0, 6)).map(function(b) { return b.toString(16).padStart(2, '0'); }).join('');
 }
 
-async function pushFile(token, repo, branch, path, content, sha, commitMsg) {
-  var body = { message: commitMsg, content: content, branch: branch };
-  if (sha) body.sha = sha;
-  var r = await fetch('https://api.github.com/repos/' + repo + '/contents/' + path, {
-    method: 'PUT',
-    headers: {
-      'Authorization': 'token ' + token,
-      'Content-Type': 'application/json',
-      'Accept': 'application/vnd.github.v3+json'
-    },
-    body: JSON.stringify(body)
-  });
-  return r.ok;
-}
-
-function arrayBufferToBase64(buffer) {
-  var bytes = new Uint8Array(buffer);
-  var b = '';
-  for (var i = 0; i < bytes.byteLength; i++) b += String.fromCharCode(bytes[i]);
-  return btoa(b);
+// The little page that loads the game.
+function loaderPage(files, total, print, cards) {
+  return '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="UTF-8">\n<title>Breach</title>\n' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">\n' + cards + '<!-- breach-build:' + print + ' -->\n' +
+    '<style>html,body{margin:0;height:100%;background:#0c0a08;color:#d4a544}body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font:700 15px serif;letter-spacing:.2em;text-align:center}' +
+    '#bar{width:min(240px,70vw);height:6px;background:#2a2118;border-radius:3px;overflow:hidden}#fill{height:100%;width:0;background:#d4a544}button{display:none;padding:12px 22px;font:inherit;color:#1a1208;background:#d4a544;border:0;border-radius:4px}</style>\n</head>\n<body>\n' +
+    '<div id="say">LOADING BREACH</div><div id="bar"><div id="fill"></div></div><button id="again" onclick="location.reload()">TRY AGAIN</button>\n<script>\n(async function () {\n' +
+    '  var files = ' + JSON.stringify(files) + ', total = ' + total + ', got = 0;\n' +
+    '  try {\n    var parts = await Promise.all(files.map(async function (f) {\n      var r = await fetch(f); if (!r.ok) throw new Error(r.status);\n' +
+    '      var rd = r.body.getReader(), out = [];\n' +
+    '      for (;;) { var q = await rd.read(); if (q.done) break; out.push(q.value); got += q.value.length; document.getElementById("fill").style.width = Math.min(100, got / total * 100) + "%"; }\n' +
+    '      return new Blob(out);\n    }));\n' +
+    '    var html = await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream("gzip"))).text();\n' +
+    '    document.open(); document.write(html); document.close();\n' +
+    '  } catch (e) {\n    document.getElementById("say").innerHTML = "COULD NOT LOAD<br><br><small>If a new version just went up, give it a few minutes.</small>";\n' +
+    '    document.getElementById("again").style.display = "block";\n  }\n})();\n<' + '/script>\n</body>\n</html>\n';
 }
 
 async function deploy() {
@@ -596,80 +608,80 @@ async function deploy() {
   var token  = document.getElementById('tokenInput').value.trim();
   var repo   = document.getElementById('repoInput').value.trim();
   var branch = document.getElementById('branchInput').value.trim() || 'main';
+  var id = function(k) { return document.getElementById(k); };
+  var work = function(text, pct) { setStatus('<span class="dot-pulse">\u25cf</span> ' + text, 'working'); setProgress(pct); };
+  var counts = function(pushed, skipped) { id('statPushed').textContent = pushed; id('statSkipped').textContent = skipped; id('statsRow').classList.add('visible'); };
 
-  document.getElementById('log').innerHTML = '';
-  document.getElementById('statsRow').classList.remove('visible');
-  document.getElementById('pagesCard').style.display = 'none';
+  id('log').innerHTML = '';
+  id('statsRow').classList.remove('visible');
+  id('pagesCard').style.display = 'none';
 
-  // Extract version from filename for commit message
-  var version = '';
-  if (htmlFile && htmlFile.name) {
-    var m = htmlFile.name.match(/[\d]+[._][\d]+/);
-    if (m) version = 'v' + m[0].replace(/_/g, '.');
-  }
-
-  setStatus('<span class="dot-pulse">\u25cf</span> Reading file...', 'working');
-  setProgress(5);
-
-  var pushed = 0, skipped = 0;
+  var version = '', m = htmlFile.name.match(/[\d]+[._][\d]+/);
+  if (m) version = 'v' + m[0].replace(/_/g, '.');
+  var step = 'Reading the file';
 
   try {
-    var buf = await htmlFile.arrayBuffer();
-    var b64 = arrayBufferToBase64(buf);
-    var repoPath = 'Breach.html';
-
-    log('\ud83d\udcc4 File: ' + htmlFile.name + ' (' + Math.round(buf.byteLength/1024) + ' KB)', 'info');
-    log('\ud83c\udf3f Deploying as ' + repoPath + ' to ' + repo + ' @ ' + branch, 'info');
+    work('Reading file...', 3);
+    var buf = await htmlFile.arrayBuffer(), print = await fingerprint(buf);
+    log('\ud83d\udcc4 File: ' + htmlFile.name + ' (' + Math.round(buf.byteLength / 1024) + ' KB)', 'info');
+    log('\ud83c\udf3f Deploying as Breach.html to ' + repo + ' @ ' + branch, 'info');
     if (version) log('\ud83c\udff7 Version: ' + version, 'info');
 
-    setStatus('<span class="dot-pulse">\u25cf</span> Checking remote...', 'working');
-    setProgress(20);
+    // The title and picture people see when you share the link.
+    var cards = (new TextDecoder().decode(buf.slice(0, 20000)).match(/<meta (?:property="og:|name="twitter:)[^>]*>/g) || []).join('\n') + '\n';
 
-    // Get current SHA
-    var remoteSHA = await getFileSHA(token, repo, branch, repoPath);
-
-    // Compare hashes to skip if unchanged
-    if (remoteSHA) {
-      var localSHA = await computeGitBlobSHA(buf);
-      if (localSHA === remoteSHA) {
-        skipped = 1;
-        log('  = ' + repoPath + ' (unchanged — identical to remote)', 'dim');
-        setProgress(100);
-        setStatus('\u2705 Already up to date!', 'success');
-        document.getElementById('statPushed').textContent = '0';
-        document.getElementById('statSkipped').textContent = '1';
-        document.getElementById('statsRow').classList.add('visible');
-        deploying = false;
-        checkReady();
+    step = 'Checking the repository';
+    work('Checking remote...', 8);
+    var ref = await api(token, repo, 'git/ref/heads/' + branch), parent = ref.object.sha;
+    var head = await api(token, repo, 'git/commits/' + parent);
+    var root = await api(token, repo, 'git/trees/' + head.tree.sha);
+    var live = root.tree.find(function(t) { return t.path === 'Breach.html'; });
+    if (live && live.size < 20000) { // a loader: does it already hold this very file?
+      var now = await api(token, repo, 'git/blobs/' + live.sha);
+      if (atob(now.content.replace(/\s/g, '')).indexOf('breach-build:' + print) >= 0) {
+        log('  = Breach.html (unchanged \u2014 identical to remote)', 'dim');
+        setProgress(100); setStatus('\u2705 Already up to date!', 'success'); counts(0, 1);
+        deploying = false; checkReady();
         return;
       }
     }
 
-    setStatus('<span class="dot-pulse">\u25cf</span> Pushing...', 'working');
-    setProgress(50);
-
-    var commitMsg = 'Deploy Breach ' + (version || '') + ' via Deploy Tool';
-    var ok = await pushFile(token, repo, branch, repoPath, b64, remoteSHA, commitMsg.trim());
-
-    if (ok) {
-      pushed = 1;
-      log('  \u2713 ' + repoPath + ' pushed successfully', 'ok');
-      setProgress(100);
-      setStatus('\u2705 Deployed! Waiting for Pages...', 'success');
-      document.getElementById('statPushed').textContent = '1';
-      document.getElementById('statSkipped').textContent = '0';
-      document.getElementById('statsRow').classList.add('visible');
-      log('', 'dim');
-      log('\ud83d\ude80 Push complete! Polling GitHub Pages...', 'ok');
-      pollPagesDeployment(token, repo, version);
-    } else {
-      setStatus('\u274c Push failed — check token permissions', 'error');
-      log('  \u2717 ' + repoPath + ' — push failed', 'err');
+    step = 'Squeezing the file';
+    work('Squeezing...', 12);
+    var zip = await new Response(new Blob([buf]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+    var n = Math.ceil(zip.size / PIECE), files = [], entries = [];
+    log('\ud83d\udce6 Squeezed to ' + Math.round(zip.size / 1024) + ' KB, sending ' + n + ' pieces', 'info');
+    for (var i = 0; i < n; i++) {
+      step = 'Sending piece ' + (i + 1) + ' of ' + n;
+      work('Sending piece ' + (i + 1) + ' of ' + n + '...', 15 + 75 * i / n);
+      var blob = await api(token, repo, 'git/blobs', 'POST', { content: await toBase64(zip.slice(i * PIECE, (i + 1) * PIECE)), encoding: 'base64' });
+      var name = print + '-' + i + '.bin';
+      entries.push({ path: name, mode: '100644', type: 'blob', sha: blob.sha }); files.push(FOLDER + '/' + name);
+      log('  \u2713 Piece ' + (i + 1) + ' of ' + n, 'ok');
     }
 
-  } catch(e) {
-    setStatus('\u274c Error: ' + e.message, 'error');
-    log('Fatal: ' + e.message, 'err');
+    step = 'Publishing';
+    work('Publishing...', 92);
+    var folder = await api(token, repo, 'git/trees', 'POST', { tree: entries }); // only the new pieces: the old ones go
+    var tree = await api(token, repo, 'git/trees', 'POST', { base_tree: head.tree.sha, tree: [
+      { path: FOLDER, mode: '040000', type: 'tree', sha: folder.sha },
+      { path: 'Breach.html', mode: '100644', type: 'blob', content: loaderPage(files, zip.size, print, cards) }
+    ] });
+    var commit = await api(token, repo, 'git/commits', 'POST', { message: ('Deploy Breach ' + version).trim() + ' via Deploy Tool', tree: tree.sha, parents: [parent] });
+    await api(token, repo, 'git/refs/heads/' + branch, 'PATCH', { sha: commit.sha });
+
+    setProgress(100); setStatus('\u2705 Deployed! Waiting for Pages...', 'success'); counts(1, 0);
+    log('', 'dim');
+    log('\ud83d\ude80 Push complete! Polling GitHub Pages...', 'ok');
+    pollPagesDeployment(token, repo, version);
+  } catch (e) {
+    var tip = e.status === 401 ? 'The token is wrong or has expired. Make a new one on GitHub and paste it above.'
+      : e.status === 403 || e.status === 404 ? 'The token can\u2019t write to this repository. It needs Contents: Read and write (or "repo" on a classic token).'
+      : e.status === 409 || (e.status === 422 && step === 'Publishing') ? 'The repository changed while this was running. Tap Deploy again.' : 'The live game was not touched. Try again.';
+    setStatus('\u274c ' + step + ' failed', 'error');
+    log('  \u2717 ' + step + ' failed', 'err');
+    log('  GitHub said: ' + e.message, 'err');
+    log('  ' + tip, 'err');
   }
 
   deploying = false;
